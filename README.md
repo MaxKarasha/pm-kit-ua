@@ -1,0 +1,78 @@
+# pm-kit-ua
+
+Скіли продакт-менеджера українською для Claude Code, Codex, Cursor та інших агентів. Агент розбирає беклог,
+обирає й рахує фреймворк пріоритизації й складає роадмап Now/Next/Later із задач у ClickUp, Jira, GitLab,
+GitHub чи Linear.
+
+Чим це відрізняється від «просто попросити ШІ»: кожне рішення записане з причиною, бали — з вхідними
+даними й джерелами, відкладене має дату перегляду, а невідомі числа лишаються невідомими й не
+перетворюються на правдоподібні вигадки.
+
+| Скіл | Що робить | Скажіть агентові |
+|---|---|---|
+| [**backlog-triage**](skills/backlog-triage/SKILL.md) | Обʼєднує дублікати з підрахунком заявників, класифікує, оцінює, веде журнал рішень «взяти / відкласти до дати / відхилити з причиною», закриває застарілі задачі | «Розгреби беклог з ClickUp» |
+| [**prioritization-frameworks**](skills/prioritization-frameworks/SKILL.md) | Підказує, що рахувати: RICE, ICE, Opportunity Score, Кано, WSJF, CD3, MoSCoW, цінність × зусилля, зважена матриця; скрипт рахує й сортує | «RICE чи ICE для нашого беклогу? Порахуй» |
+| [**roadmap-update**](skills/roadmap-update/SKILL.md) | Now/Next/Later, квартальні теми, OKR, роадмап на результатах; ємність команди, залежності, «що змінилося», повідомлення стейкхолдерам | «Онови роадмап: додаємо 2FA під тендер» |
+
+## Встановлення
+
+**Claude Code** (плагін):
+
+```bash
+claude plugin marketplace add MaxKarasha/pm-kit-ua
+claude plugin install pm-kit-ua@pm-kit-ua
+```
+
+**Інші агенти** ([Agent Skills](https://agentskills.io)): `npx skills add MaxKarasha/pm-kit-ua`
+або скопіюйте теки з `skills/` у теку скілів вашого агента.
+
+Для роботи з ClickUp напряму підключіть офіційний MCP-сервер:
+
+```bash
+claude mcp add --transport http clickup https://mcp.clickup.com/mcp
+```
+
+Без нього підійде експорт CSV або API-токен. Як працювати з кожним трекером — [trackers.md](skills/backlog-triage/references/trackers.md).
+
+## Скрипти
+
+Лише стандартний Python 3.10+, без мережі.
+
+```bash
+python3 skills/backlog-triage/scripts/backlog.py dupes examples/backlog.csv          # кандидати в дублікати
+python3 skills/backlog-triage/scripts/backlog.py aging examples/backlog.csv --days 90
+python3 skills/backlog-triage/scripts/backlog.py stats examples/backlog.csv
+python3 skills/prioritization-frameworks/scripts/score.py rice examples/rice.csv     # бали + «не оцінено»
+python3 skills/prioritization-frameworks/scripts/score.py kano examples/kano.csv     # категорії Кано, Better/Worse
+```
+
+`backlog.py dupes` знаходить «Масове редагування замовлень», «Multi-select у таблиці замовлень» і «Bulk edit»
+як одну групу з трьома заявниками. Читає CSV-експорт і JSON з API ClickUp, Jira, GitLab, GitHub (вкладені
+поля розгортає сам). Колонки з іншими назвами задаються через `--map`.
+
+`score.py` не вигадує числа: задача без охоплення чи трудомісткості потрапляє в «не оцінено» з назвою поля.
+
+## Безпека трекера
+
+Читати задачі агент може одразу. Змінювати (статуси, коментарі, обʼєднання, закриття, листи заявникам) —
+лише після того, як ви побачили точний список змін і погодили його. Токени не потрапляють у чат і файли проєкту.
+
+## Разом з ukr-dev-kit
+
+Відповіді заявникам і повідомлення про зміну роадмапу агент може прогнати через
+[ukr-humanize](https://github.com/MaxKarasha/ukr-dev-kit), щоб вони не звучали як ШІ, а вичитати — через ukr-proofread.
+
+## Розробка
+
+```bash
+python3 -m unittest discover -s tests      # тести скриптів
+python3 tools/validate_skills.py           # структура скілів і маніфестів
+```
+
+## Подяки й ліцензія
+
+[MIT](LICENSE). Скіли — власна українська редакція, що спирається на відкриті напрацювання (деталі й
+ліцензії — у [NOTICE.md](NOTICE.md)):
+[rampstackco/claude-skills](https://github.com/rampstackco/claude-skills) (backlog-triage, MIT),
+[phuryn/pm-skills](https://github.com/phuryn/pm-skills) (prioritization-frameworks, outcome-roadmap, MIT),
+[anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) (roadmap-update, Apache-2.0).

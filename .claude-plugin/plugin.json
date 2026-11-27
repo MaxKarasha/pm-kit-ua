@@ -1,0 +1,13 @@
+{
+  "name": "pm-kit-ua",
+  "version": "0.1.0",
+  "description": "Скіли продакт-менеджера українською: розбір беклогу з журналом рішень, вибір і розрахунок фреймворку пріоритизації (RICE, ICE, Кано, Opportunity Score, WSJF, CD3), роадмап Now/Next/Later з ClickUp, Jira, GitLab, GitHub чи Linear.",
+  "author": {
+    "name": "Maksym Karasha",
+    "url": "https://github.com/MaxKarasha"
+  },
+  "homepage": "https://github.com/MaxKarasha/pm-kit-ua",
+  "repository": "https://github.com/MaxKarasha/pm-kit-ua",
+  "license": "MIT",
+  "keywords": ["product-management", "backlog", "triage", "roadmap", "prioritization", "rice", "kano", "clickup", "ukrainian"]
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "pm-kit-ua",
+  "description": "Скіли продакт-менеджера українською: беклог, пріоритизація, роадмап.",
+  "owner": {
+    "name": "Maksym Karasha",
+    "url": "https://github.com/MaxKarasha"
+  },
+  "plugins": [
+    {
+      "name": "pm-kit-ua",
+      "description": "Розбір беклогу з журналом рішень, фреймворки пріоритизації зі скриптом розрахунку, роадмап Now/Next/Later з трекерів.",
+      "source": "./",
+      "version": "0.1.0",
+      "category": "productivity",
+      "license": "MIT",
+      "homepage": "https://github.com/MaxKarasha/pm-kit-ua",
+      "tags": ["product-management", "backlog", "roadmap", "prioritization", "ukrainian"]
+    }
+  ]
+}
