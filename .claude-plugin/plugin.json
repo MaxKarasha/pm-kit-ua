@@ -1,6 +1,6 @@
 {
   "name": "pm-kit-ua",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Скіли продакт-менеджера українською: розбір беклогу з журналом рішень, вибір і розрахунок фреймворку пріоритизації (RICE, ICE, Кано, Opportunity Score, WSJF, CD3), роадмап Now/Next/Later з ClickUp, Jira, GitLab, GitHub чи Linear.",
   "author": {
     "name": "Maksym Karasha",

@@ -2,6 +2,14 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії — [SemVer](https://semver.org/lang/uk/).
 
+## [0.2.1] — 2026-11-27
+
+### Змінено
+
+- README переписано без тире-зʼєднувачів; evals повторено по 3 запуски (тріаж: зі скілами 3/3, без — 0/3).
+- `tools/validate_skills.py` ловить опис без лапок із «: » чи « #», який відкидають строгі YAML-парсери
+  (`npx skills`, skills.sh).
+
 ## [0.2.0] — 2026-11-27
 
 Найкращі ідеї з інших PM-наборів і практик (Linear Triage Intelligence, Jira Rovo, Itamar Gilad,
@@ -39,5 +47,6 @@ Teresa Torres, ProdPad, Monte Carlo forecasting).
   «що змінилося», повідомлення стейкхолдерам; запис у трекер лише після згоди.
 - Плагін Claude Code, маркетплейс, CI (тести на Linux і Windows, вичитка документації ukr-lint).
 
+[0.2.1]: https://github.com/MaxKarasha/pm-kit-ua/releases/tag/v0.2.1
 [0.2.0]: https://github.com/MaxKarasha/pm-kit-ua/releases/tag/v0.2.0
 [0.1.0]: https://github.com/MaxKarasha/pm-kit-ua/releases/tag/v0.1.0

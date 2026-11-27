@@ -23,7 +23,7 @@ import sys
 from collections import Counter
 from difflib import SequenceMatcher
 
-__version__ = '0.2.0'
+__version__ = '0.2.1'
 
 ALIASES = {
     'id': ['id', 'task id', 'task_id', 'key', 'issue key', 'iid', 'number', 'identifier', '#'],

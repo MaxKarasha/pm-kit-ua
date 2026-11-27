@@ -22,7 +22,7 @@ import math
 import random
 import sys
 
-__version__ = '0.2.0'
+__version__ = '0.2.1'
 
 CLOSED = ['closed', 'date closed', 'date_closed', 'date done', 'date_done', 'done', 'resolved', 'resolved at',
           'closed at', 'closed_at', 'closedat', 'completed', 'completed at', 'completedat', 'закрито', 'дата закриття']
