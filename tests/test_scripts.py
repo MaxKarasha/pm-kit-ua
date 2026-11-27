@@ -8,10 +8,12 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(ROOT, 'examples')
-for skill in ('backlog-triage', 'prioritization-frameworks'):
+for skill in ('backlog-triage', 'prioritization-frameworks', 'roadmap-update'):
     sys.path.insert(0, os.path.join(ROOT, 'skills', skill, 'scripts'))
 import backlog  # noqa: E402
 import score  # noqa: E402
+import forecast  # noqa: E402
+import random  # noqa: E402
 
 
 def tmp(content, suffix='.csv'):
@@ -77,7 +79,61 @@ class BacklogTest(unittest.TestCase):
         self.assertEqual(len(backlog.cmd_dupes(items, 0.3)), 1)
 
 
+class IntakeCheckTest(unittest.TestCase):
+    def test_check_finds_existing_and_verdicts(self):
+        items = backlog.load(os.path.join(EX, 'backlog.csv'))
+        res = backlog.cmd_check(items, {'title': 'Масова зміна статусу замовлень', 'description': ''})
+        self.assertEqual(res[0]['id'], 'CU-104')
+        self.assertIn(res[0]['verdict'], ('duplicate', 'related'))
+        self.assertTrue(res[0]['shared'])
+        none = backlog.cmd_check(items, {'title': 'Інтеграція з метеостанцією', 'description': ''})
+        self.assertFalse([r for r in none if r['verdict'] == 'duplicate'])
+
+    def test_pairs_have_reason(self):
+        items = backlog.load(os.path.join(EX, 'backlog.csv'))
+        g = next(g for g in backlog.cmd_dupes(items, 0.3) if g['primary_candidate'] == 'CU-104')
+        self.assertTrue(all(p['verdict'] in ('duplicate', 'related') and p['shared'] for p in g['pairs']))
+
+
+class ForecastTest(unittest.TestCase):
+    def test_throughput_and_percentiles(self):
+        dates = backlog.parse_date
+        ds = [dt.date(2026, 6, 22), dt.date(2026, 6, 23), dt.date(2026, 6, 15), dt.date(2026, 7, 1)]
+        tp = forecast.weekly_throughput(ds, dt.date(2026, 7, 1), 3)
+        self.assertEqual(tp, [0, 1, 2])          # поточний тиждень не рахується
+        sim = forecast.simulate_when([2, 2, 2], 10, 1.0, 100, random.Random(1))
+        self.assertEqual(set(sim), {5})
+        hm = forecast.simulate_howmany([1, 3], 4, 1.0, 2000, random.Random(1))
+        self.assertTrue(forecast.pct(hm, 15) <= forecast.pct(hm, 50) <= forecast.pct(hm, 95))
+
+    def test_cli_on_example(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'skills', 'roadmap-update', 'scripts', 'forecast.py'),
+                            'when', os.path.join(EX, 'done.csv'), '--items', '20', '--today', '2026-07-01',
+                            '--seed', '1', '--format', 'json'], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        f = json.loads(r.stdout)['forecast']
+        self.assertLessEqual(f['p50']['weeks'], f['p85']['weeks'])
+
+
 class ScoreTest(unittest.TestCase):
+    def test_evidence_confidence_and_guardrails(self):
+        p = tmp('id,title,reach,impact,evidence,confidence,effort,reach_source\n'
+                'A,X,300,2,заявники; клієнти,,3,аналітика\nB,Y,900,3,думка,80%,6,\nC,Z,50,1.5,тест,,2,опитування\n')
+        rows = score.read_rows(p)
+        self.assertEqual(rows[0]['confidence'], '80%')          # 20 + 500 = 520 → вище середньої
+        self.assertTrue(any('вища, ніж дають докази' in w for w in rows[1].get('warnings', [])))
+        self.assertTrue(any('поза шкалою' in w for w in score.guardrails('rice', rows[2])))
+        self.assertTrue(any('без джерела' in w for w in score.guardrails('rice', rows[1])))
+
+    def test_capacity_cut(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'skills', 'prioritization-frameworks', 'scripts', 'score.py'),
+                            'rice', os.path.join(EX, 'rice.csv'), '--capacity', '3', '--format', 'json'],
+                           capture_output=True, text=True, encoding='utf-8')
+        data = json.loads(r.stdout)
+        fits = {x['id']: x['fits'] for x in data['scored']}
+        self.assertTrue(fits['CU-113'])                          # зусилля 1
+        self.assertFalse(fits['CU-112'])                         # зусилля 4 > 3
+
     def test_rice_ranks_and_refuses_missing(self):
         rows = score.read_rows(os.path.join(EX, 'rice.csv'))
         scored, unscored = score.score_items('rice', rows, 1)

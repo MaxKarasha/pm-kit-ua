@@ -21,7 +21,7 @@ import json
 import re
 import sys
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
 
 ALIASES = {
     'id': ['id', 'key', 'task id', '#'],
@@ -29,6 +29,7 @@ ALIASES = {
     'reach': ['reach', 'охоплення'],
     'impact': ['impact', 'вплив'],
     'confidence': ['confidence', 'впевненість'],
+    'evidence': ['evidence', 'докази', 'evidence_types'],
     'effort': ['effort', 'зусилля', 'трудомісткість'],
     'ease': ['ease', 'легкість', 'простота'],
     'value': ['value', 'business_value', 'business value', 'bv', 'цінність'],
@@ -55,6 +56,55 @@ NEEDS = {
 }
 
 
+# Evidence Score Ітамара Гілада: бали за типом доказу → рівень упевненості
+EVIDENCE_POINTS = {
+    'self': 0, 'власна': 0, 'переконання': 0, 'pitch': 0.1, 'презентація': 0.1, 'thematic': 0.2, 'тренд': 0.2,
+    'opinion': 1, 'думка': 1, 'думки': 1, 'estimate': 5, 'plan': 5, 'оцінка': 5, 'план': 5,
+    'anecdotal': 20, 'анекдот': 20, 'кілька': 20, 'заявники': 20, 'market': 100, 'ринок': 100, 'конкуренти': 100,
+    'customer': 500, 'клієнти': 500, 'інтервʼю': 500, "інтерв'ю": 500, 'дослідження': 500, 'аналітика': 500,
+    'test': 2000, 'тест': 2000, 'експеримент': 2000, 'a/b': 2000, 'прототип': 2000,
+    'launch': 10000, 'запуск': 10000, 'бета': 10000,
+}
+EVIDENCE_BANDS = [(5, 'дуже низька', 0.5), (100, 'низька', 0.5), (500, 'нижче середньої', 0.5),
+                  (2000, 'вище середньої', 0.8), (10000, 'висока', 1.0), (float('inf'), 'дуже висока', 1.0)]
+
+
+def evidence_confidence(text):
+    """«анекдот; клієнти; тест» → (бали, рівень, впевненість RICE)."""
+    pts, unknown = 0.0, []
+    for part in re.split(r'[;,+]', text or ''):
+        w = part.strip().lower()
+        if not w:
+            continue
+        key = next((k for k in EVIDENCE_POINTS if w.startswith(k)), None)
+        if key is None:
+            unknown.append(w)
+        else:
+            pts += EVIDENCE_POINTS[key]
+    band, conf = next((b, c) for lim, b, c in EVIDENCE_BANDS if pts <= lim)
+    return pts, band, conf, unknown
+
+
+IMPACT_SCALE = {3, 2, 1, 0.5, 0.25}
+
+
+def guardrails(fw, it):
+    """Попередження RICE: шкала впливу, «місячні ставки», охоплення без джерела."""
+    w = []
+    if fw != 'rice':
+        return w
+    try:
+        if 'impact' in it and not RANGE.match(str(it['impact'])) and num(it['impact']) not in IMPACT_SCALE:
+            w.append(f"вплив {it['impact']} поза шкалою 3 / 2 / 1 / 0,5 / 0,25")
+        if 'confidence' in it and not RANGE.match(str(it['confidence'])) and num(it['confidence'], pct=True) < 0.5:
+            w.append('впевненість < 50 % — це «місячна ставка»: спершу дослідження чи експеримент')
+    except ValueError:
+        pass
+    if 'reach' in it and not any(k.startswith('reach') for k in it.get('sources', {})):
+        w.append('охоплення без джерела (додай колонку reach_source: період і звідки число)')
+    return w
+
+
 def read_rows(path):
     raw = sys.stdin.read() if path == '-' else open(path, encoding='utf-8-sig').read()
     if raw.lstrip().startswith('['):
@@ -75,6 +125,15 @@ def read_rows(path):
                            if (k.endswith('_source') or k.endswith('_джерело') or k in ('source', 'джерело')) and str(v).strip()}
         item.setdefault('id', str(i))
         item.setdefault('title', item.get('feature', ''))
+        if 'evidence' in item:
+            pts, band, conf, unknown = evidence_confidence(item['evidence'])
+            item['evidence_score'] = {'points': pts, 'level': band, 'unknown': unknown}
+            if 'confidence' not in item:
+                item['confidence'] = f'{conf:.0%}'
+                item['confidence_from_evidence'] = True
+            elif num(item['confidence'], pct=True) > conf + 1e-9 and not RANGE.match(item['confidence']):
+                item.setdefault('warnings', []).append(
+                    f"впевненість {item['confidence']} вища, ніж дають докази ({band}, {pts:g} б. → {conf:.0%})")
         out.append(item)
     return out
 
@@ -208,6 +267,8 @@ def main(argv=None):
     ap.add_argument('file', help='CSV або JSON; «-» — stdin')
     ap.add_argument('--scale', type=float, default=None, help='шкала importance/satisfaction для opportunity (1, 5 або 10)')
     ap.add_argument('--format', choices=['md', 'json'], default='md')
+    ap.add_argument('--capacity', type=float, metavar='N',
+                    help='ємність в одиницях зусилля (effort / job_size / duration): провести лінію відсічення')
     ap.add_argument('--version', action='version', version=f'score {__version__}')
     a = ap.parse_args(argv)
     rows = read_rows(a.file)
@@ -228,8 +289,24 @@ def main(argv=None):
         vals = [num(r[k]) for r in rows for k in ('importance', 'satisfaction') if k in r]
         scale = 1.0 if vals and max(vals) <= 1 else 5.0 if vals and max(vals) <= 5 else 10.0
     scored, unscored = score_items(a.framework, rows, scale or 1)
+    for it in scored:
+        it['warnings'] = it.get('warnings', []) + guardrails(a.framework, it)
+    size_key = next((k for k in ('effort', 'job_size', 'duration') if k in NEEDS[a.framework]), None)
+    if a.capacity is not None and size_key:
+        used = 0.0
+        for it in scored:
+            v = str(it[size_key])
+            m = RANGE.match(v)
+            size = max(num(m.group(1)), num(m.group(2))) if m else num(v)    # з запасом: верхній край
+            it['fits'] = used + size <= a.capacity
+            if it['fits']:
+                used += size
+        cut = {'capacity': a.capacity, 'used': round(used, 2)}
+    else:
+        cut = None
     if a.format == 'json':
-        print(json.dumps({'framework': a.framework, 'scored': scored, 'unscored': unscored}, ensure_ascii=False, indent=2))
+        print(json.dumps({'framework': a.framework, 'scored': scored, 'unscored': unscored, 'capacity': cut},
+                         ensure_ascii=False, indent=2))
         return 0
     has_src = any(it.get('sources') for it in scored)
     print('| # | ID | Задача | Розрахунок | Бал |' + (' Джерела |' if has_src else ''))
@@ -238,6 +315,20 @@ def main(argv=None):
         sc = f"{it['score']:g} – {it['score_max']:g}" if 'score_max' in it else f"{it['score']:g}"
         src = ' ' + '; '.join(f'{k}: {v}' for k, v in it.get('sources', {}).items()) + ' |' if has_src else ''
         print(f"| {n} | {it['id']} | {it['title']} | {it['calc']} | {sc} |{src}")
+    warn = [(it['id'], w) for it in scored for w in it.get('warnings', [])]
+    if warn:
+        print('\n**Перевір:**\n')
+        for i, w in warn:
+            print(f'- {i}: {w}')
+    derived = [it['id'] for it in scored if it.get('confidence_from_evidence')]
+    if derived:
+        print(f"\nВпевненість для {', '.join(derived)} виведено з доказів (Evidence Score Гілада).")
+    if cut:
+        above = [it['id'] for it in scored if it['fits']]
+        below = [it['id'] for it in scored if not it['fits']]
+        print(f"\n**Ємність {cut['capacity']:g}:** вміщається {', '.join(above) or '—'} "
+              f"({cut['used']:g} з {cut['capacity']:g}, зусилля — за верхнім краєм діапазону). "
+              f"Під лінією: {', '.join(below) or '—'}.")
     if any('score_max' in it for it in scored):
         print('\nБал-діапазон — з діапазонів у вхідних даних; сортування за нижнім краєм. '
               'Якщо діапазони задач перетинаються, порядок між ними не визначено.')

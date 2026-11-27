@@ -2,7 +2,8 @@
 """backlog — допомога в розборі беклогу: кандидати в дублікати, старі задачі, зведення.
 Читає CSV або JSON-експорт з ClickUp, Jira, GitLab, GitHub, Linear чи власну таблицю.
 
-    backlog.py dupes backlog.csv               # групи схожих задач (кандидати; рішення за людиною)
+    backlog.py dupes backlog.csv               # групи схожих задач з вердиктом пари (кандидати; рішення за людиною)
+    backlog.py check backlog.csv --title "Імпорт з Excel"   # чи є вже така задача — перед створенням нової
     backlog.py aging backlog.csv --days 90     # давно не чіпані задачі
     backlog.py stats backlog.csv               # скільки, яких типів і статусів, без джерела, без автора
     backlog.py dupes export.csv --map "id=Task ID,title=Task Name,description=Task Content"
@@ -16,11 +17,13 @@ import argparse
 import csv
 import datetime as dt
 import json
+import math
 import re
 import sys
+from collections import Counter
 from difflib import SequenceMatcher
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
 
 ALIASES = {
     'id': ['id', 'task id', 'task_id', 'key', 'issue key', 'iid', 'number', 'identifier', '#'],
@@ -136,7 +139,76 @@ def parse_date(s):
         return None
 
 
-def similarity(a, b):
+def char_ngrams(text, n_min=3, n_max=4):
+    """Символьні n-грами слів: стійкі до українських закінчень («редагування» ~ «редагувати») і помилок."""
+    grams = Counter()
+    for w in WORD.findall((text or '').lower()):
+        if w in STOP or len(w) < 3:
+            continue
+        w = f' {w} '
+        for n in range(n_min, n_max + 1):
+            for i in range(len(w) - n + 1):
+                grams[w[i:i + n]] += 1
+    return grams
+
+
+class TfidfIndex:
+    """TF-IDF за символьними n-грамами (назва важить удвічі), косинусна схожість. Лише stdlib."""
+
+    def __init__(self, items):
+        self.vecs = []
+        df = Counter()
+        raw = []
+        for it in items:
+            c = char_ngrams(it.get('title', ''))
+            c = Counter({k: v * 2 for k, v in c.items()}) + char_ngrams(it.get('description', ''))
+            raw.append(c)
+            df.update(c.keys())
+        n = len(items) or 1
+        self.idf = {g: math.log((n + 1) / (d + 1)) + 1 for g, d in df.items()}
+        for c in raw:
+            self.vecs.append(self._norm(c))
+
+    def _norm(self, c):
+        v = {g: tf * self.idf.get(g, math.log(len(self.vecs) + 2) + 1) for g, tf in c.items()}
+        norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
+        return {g: x / norm for g, x in v.items()}
+
+    def vector(self, item):
+        c = char_ngrams(item.get('title', ''))
+        return self._norm(Counter({k: v * 2 for k, v in c.items()}) + char_ngrams(item.get('description', '')))
+
+    @staticmethod
+    def cosine(a, b):
+        if len(a) > len(b):
+            a, b = b, a
+        return sum(x * b.get(g, 0.0) for g, x in a.items())
+
+
+def shared_terms(a, b):
+    """Спільні поняття двох задач словами з самих задач: «редагування ≈ edit» — пояснення схожості."""
+    def words(it):
+        m = {}
+        for w in WORD.findall(f"{it.get('title', '')} {it.get('description', '')}"):
+            if w.lower() not in STOP and len(w) > 2:
+                m.setdefault(stem(w), w.lower())
+        return m
+    wa, wb = words(a), words(b)
+    out = []
+    for c in wa:
+        if c in wb:
+            out.append(wa[c] if wa[c] == wb[c] else f'{wa[c]} ≈ {wb[c]}')
+    return out[:5]
+
+
+def verdict(score):
+    return 'duplicate' if score >= 0.45 else 'related' if score >= 0.25 else 'unrelated'
+
+
+VERDICT_UK = {'duplicate': 'ймовірний дублікат', 'related': 'повʼязана', 'unrelated': 'не повʼязана'}
+
+
+def similarity(a, b, cos=None):
     ca = concepts(a.get('title', '')) | concepts(a.get('description', ''))
     cb = concepts(b.get('title', '')) | concepts(b.get('description', ''))
     ta, tb = concepts(a.get('title', '')), concepts(b.get('title', ''))
@@ -146,14 +218,19 @@ def similarity(a, b):
     tjac = len(ta & tb) / len(ta | tb) if ta and tb else 0.0
     seq = SequenceMatcher(None, a.get('title', '').lower(), b.get('title', '').lower()).ratio()
     shared_syn = sum(1 for c in ca & cb if c.startswith('#'))
-    return round(max(jac, tjac) * 0.6 + seq * 0.2 + min(shared_syn, 2) * 0.1, 3)
+    lexical = max(jac, tjac) * 0.6 + seq * 0.2 + min(shared_syn, 2) * 0.1
+    if cos is None:
+        return round(lexical, 3)
+    # n-грами ловлять інші форми слова, поняття — синоніми й переклад; беремо зважене
+    return round(max(lexical, 0.5 * lexical + 0.5 * cos), 3)
 
 
 def cmd_dupes(items, threshold):
     pairs = []
+    idx = TfidfIndex(items)
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
-            s = similarity(items[i], items[j])
+            s = similarity(items[i], items[j], idx.cosine(idx.vecs[i], idx.vecs[j]))
             if s >= threshold:
                 pairs.append((s, i, j))
     parent = list(range(len(items)))
@@ -169,7 +246,7 @@ def cmd_dupes(items, threshold):
     for s, i, j in pairs:
         g = groups.setdefault(find(i), {'items': set(), 'pairs': []})
         g['items'] |= {i, j}
-        g['pairs'].append((items[i]['id'], items[j]['id'], s))
+        g['pairs'].append((items[i]['id'], items[j]['id'], s, verdict(s), shared_terms(items[i], items[j])))
     out = []
     for g in groups.values():
         members = sorted(g['items'], key=lambda k: (parse_date(items[k].get('created')) or dt.date.max, k))
@@ -180,9 +257,24 @@ def cmd_dupes(items, threshold):
             'reporters': len({items[k].get('reporter', '') or f'?{k}' for k in members}),
             'votes': sum(int(v) for v in (items[k].get('votes', '') for k in members) if str(v).strip().isdigit()),
             'max_similarity': max(p[2] for p in g['pairs']),
+            'pairs': [{'a': a, 'b': b, 'similarity': sc, 'verdict': v, 'shared': sh} for a, b, sc, v, sh in g['pairs']],
         })
     out.sort(key=lambda g: -g['max_similarity'])
     return out
+
+
+def cmd_check(items, new, top=5):
+    """Перевірка нової задачі перед створенням: найсхожіші наявні з вердиктом і причиною."""
+    idx = TfidfIndex(items)
+    qv = idx.vector(new)
+    res = []
+    for it, v in zip(items, idx.vecs):
+        s = similarity(new, it, idx.cosine(qv, v))
+        if s >= 0.15:
+            res.append({'id': it['id'], 'title': it.get('title', ''), 'status': it.get('status', ''),
+                        'similarity': s, 'verdict': verdict(s), 'shared': shared_terms(new, it)})
+    res.sort(key=lambda r: -r['similarity'])
+    return res[:top]
 
 
 def cmd_aging(items, days, today):
@@ -221,8 +313,10 @@ def cmd_stats(items, today):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='backlog', description='Допомога в розборі беклогу.')
-    ap.add_argument('command', choices=['dupes', 'aging', 'stats'])
+    ap.add_argument('command', choices=['dupes', 'check', 'aging', 'stats'])
     ap.add_argument('file', help='CSV або JSON; «-» — stdin')
+    ap.add_argument('--title', help='check: назва нової задачі')
+    ap.add_argument('--description', default='', help='check: опис нової задачі')
     ap.add_argument('--map', help='відповідність колонок: "id=Task ID,title=Task Name"')
     ap.add_argument('--threshold', type=float, default=0.3, help='поріг схожості для dupes (0–1, типово 0.3)')
     ap.add_argument('--days', type=int, default=90, help='поріг віку для aging (типово 90)')
@@ -234,6 +328,10 @@ def main(argv=None):
     today = parse_date(a.today) if a.today else dt.date.today()
     if a.command == 'dupes':
         res = cmd_dupes(items, a.threshold)
+    elif a.command == 'check':
+        if not a.title:
+            ap.error('check потребує --title "назва нової задачі"')
+        res = cmd_check(items, {'title': a.title, 'description': a.description})
     elif a.command == 'aging':
         res = cmd_aging(items, a.days, today)
     else:
@@ -250,7 +348,17 @@ def main(argv=None):
                   f"основна — найстаріша {g['primary_candidate']}:")
             for it in g['items']:
                 print(f"  {it['id']:<10} {it['title'][:60]:<60} {it['reporter'][:28]:<28} {it['created']}")
-        print('\nЦе кандидати. Перевір кожну групу: однаковий симптом, та сама частина продукту, той самий запит іншими словами.')
+            for p in g['pairs']:
+                print(f"    {p['a']} ~ {p['b']}: {p['similarity']} → {VERDICT_UK[p['verdict']]}"
+                      + (f"; спільне: {', '.join(p['shared'])}" if p['shared'] else ''))
+        print('\nЦе кандидати. Для кожної пари винеси вердикт сам: дублікат (обʼєднати), повʼязана (звʼязати) чи ні,'
+              ' з одним рядком причини: однаковий симптом, та сама частина продукту, той самий запит іншими словами.')
+    elif a.command == 'check':
+        if not res:
+            print('Схожих задач не знайдено — можна створювати нову.')
+        for r in res:
+            print(f"  {r['id']:<10} {r['similarity']:<6} {VERDICT_UK[r['verdict']]:<20} {r['title'][:60]}"
+                  + (f"  (спільне: {', '.join(r['shared'])})" if r['shared'] else ''))
     elif a.command == 'aging':
         basis = 'не чіпали' if any(it.get('updated') for it in items) else 'створено'
         print(f'{basis.capitalize()} понад {a.days} днів тому: {len(res)}')

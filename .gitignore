@@ -4,3 +4,5 @@ __pycache__/
 triage-*.md
 roadmap-*.md
 !skills/**/references/*.md
+# результати claude plugin eval (зведення — у evals/RESULTS.md)
+evals/results/

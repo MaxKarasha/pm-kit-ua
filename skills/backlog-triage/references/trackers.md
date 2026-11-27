@@ -18,6 +18,22 @@ claude mcp add --transport http clickup https://mcp.clickup.com/mcp   # далі
 Якщо інструменти `clickup` підключені, бери задачі зі списку (List), про який каже користувач, разом із
 закритими (вони потрібні для пошуку дублікатів), коментарями й власними полями (голоси, клієнт, сегмент).
 
+Корисні інструменти сервера (повний список — developer.clickup.com/docs/mcp-tools):
+- читання: `clickup_search`, `clickup_filter_tasks`, `clickup_get_task`, `clickup_get_task_comments`,
+  `clickup_get_custom_fields` (лише опис полів);
+- справжній вік у статусі: `clickup_get_task_time_in_status`, `clickup_get_bulk_tasks_time_in_status`
+  (потрібен ClickApp «Total time in Status») — точніше за дату створення;
+- запис (лише після згоди): `clickup_create_comment`, `clickup_update_task`, `clickup_add_tag_to_task`,
+  `clickup_add_task_link` (для вердикту «повʼязана»), `clickup_add_task_dependency`,
+  `clickup_merge_tasks` (для вердикту «дублікат»), масово — `clickup_execute_operator` (`task.update_many`).
+
+**Обʼєднання в ClickUp незворотне.** `clickup_merge_tasks` і API `merge` переносять у цільову задачу
+виконавців, коментарі, вкладення, підзадачі й час, а вихідні задачі зникають. Перед ним — окреме
+підтвердження з точним списком «що в що». Потрібне право Merge на всіх задачах.
+
+Сервер працює з правами користувача, що увійшов; ліміт — 1000 запитів на хвилину на зʼєднання, при
+перевищенні — 429 `RATE_LIMIT_EXCEEDED`. Статуси свої в кожному списку: перевір допустимі перед зміною.
+
 **API v2 з особистим токеном** (`pk_…`, ClickUp → Settings → Apps). Токен — у змінній `CLICKUP_API_TOKEN`,
 яку користувач задає сам.
 
@@ -43,9 +59,17 @@ curl -s -X PUT -H "$H" -H "Content-Type: application/json" -d '{"status": "close
   https://api.clickup.com/api/v2/task/$TASK
 ```
 
-Назви статусів у кожному списку свої: спершу подивись `status` у задачах цього списку. Обʼєднати картки
-з перенесенням історії найпростіше в інтерфейсі ClickUp (меню задачі → Merge). Через API — коментар-посилання
-на основну задачу й закриття дубліката.
+Назви статусів у кожному списку свої: спершу подивись `status` у задачах цього списку.
+
+Обʼєднання через API (незворотне, лише після окремого підтвердження; `task_id` у шляху — цільова, основна
+задача; власні Custom Task ID не підтримуються — потрібні внутрішні id):
+
+```bash
+curl -s -X POST -H "$H" -H "Content-Type: application/json" \
+  -d '{"source_task_ids": ["86a2", "86a3"]}' https://api.clickup.com/api/v2/task/$PRIMARY/merge
+```
+
+Обережніший варіант — коментар-посилання на основну задачу й закриття дубліката: історія лишається на місці.
 
 **Експорт CSV:** список → ⋯ → Export → CSV. Колонки `Task ID`, `Task Name`, `Task Content`, `Status`,
 `Date Created`, `Date Updated` скрипт знаходить сам. Власні поля (голоси, клієнт) потрапляють в окремі колонки.

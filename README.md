@@ -43,14 +43,26 @@ python3 skills/backlog-triage/scripts/backlog.py dupes examples/backlog.csv     
 python3 skills/backlog-triage/scripts/backlog.py aging examples/backlog.csv --days 90
 python3 skills/backlog-triage/scripts/backlog.py stats examples/backlog.csv
 python3 skills/prioritization-frameworks/scripts/score.py rice examples/rice.csv     # бали + «не оцінено»
+python3 skills/backlog-triage/scripts/backlog.py check examples/backlog.csv --title "Масова зміна статусу"  # чи є вже така
 python3 skills/prioritization-frameworks/scripts/score.py kano examples/kano.csv     # категорії Кано, Better/Worse
+python3 skills/prioritization-frameworks/scripts/score.py rice examples/rice.csv --capacity 5   # лінія ємності
+python3 skills/roadmap-update/scripts/forecast.py howmany examples/done.csv --weeks 4          # Монте-Карло: P50/P85/P95
 ```
 
 `backlog.py dupes` знаходить «Масове редагування замовлень», «Multi-select у таблиці замовлень» і «Bulk edit»
 як одну групу з трьома заявниками. Читає CSV-експорт і JSON з API ClickUp, Jira, GitLab, GitHub (вкладені
 поля розгортає сам). Колонки з іншими назвами задаються через `--map`.
 
+Для кожної пари — вердикт «дублікат / повʼязана / не повʼязана» і спільні слова («редагування ≈ edit»).
+
 `score.py` не вигадує числа: задача без охоплення чи трудомісткості потрапляє в «не оцінено» з назвою поля.
+Прикидки приймає діапазоном і дає бал «від–до»; упевненість може вивести з переліку доказів (Evidence Score
+Ітамара Гілада) і попереджає, якщо вказана впевненість вища, ніж дають докази.
+
+`forecast.py` замість «вміститься чи ні» дає ймовірності за фактичною пропускною здатністю команди:
+«з імовірністю 85 % закриємо щонайменше 9 задач за 4 тижні».
+
+Evals: тріаж зі скілами — 2/2, без скілів — 0/2 ([RESULTS.md](evals/RESULTS.md)).
 
 ## Безпека трекера
 
