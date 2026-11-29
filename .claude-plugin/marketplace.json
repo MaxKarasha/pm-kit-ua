@@ -11,7 +11,7 @@
       "name": "pm-kit-ua",
       "description": "Розбір беклогу з журналом рішень, фреймворки пріоритизації зі скриптом розрахунку, роадмап Now/Next/Later з трекерів.",
       "source": "./",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "category": "productivity",
       "license": "MIT",
       "homepage": "https://github.com/MaxKarasha/pm-kit-ua",

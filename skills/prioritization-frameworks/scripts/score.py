@@ -21,7 +21,7 @@ import json
 import re
 import sys
 
-__version__ = '0.2.1'
+__version__ = '0.3.0'
 
 ALIASES = {
     'id': ['id', 'key', 'task id', '#'],
